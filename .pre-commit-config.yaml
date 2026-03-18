@@ -20,6 +20,9 @@ repos:
         args: ["--maxkb=5000"]
       - id: check-merge-conflict
         name: "🌲 Git - Detect conflict markers"
+      - id: no-commit-to-branch
+        name: "🌲 Git - Protect main branches"
+        args: ["--branch", "main"]
   - repo: https://github.com/commitizen-tools/commitizen
     rev: v4.13.9
     hooks:
