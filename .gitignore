@@ -1,1 +1,4 @@
 .rumld_cache/
+
+# Ignore CLAUDE.md until we have a standard version for contributors to use.
+CLAUDE.md
