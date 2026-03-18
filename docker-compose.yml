@@ -1,0 +1,7 @@
+---
+services:
+  toolbox:
+    build: .
+    volumes:
+      - .:/workspace
+      - /workspace/.venv  # isolate the venv inside the container
