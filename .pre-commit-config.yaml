@@ -1,0 +1,53 @@
+---
+# See https://pre-commit.com for more information
+# See https://pre-commit.com/hooks.html for more hooks
+repos:
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v6.0.0
+    hooks:
+      - id: trailing-whitespace
+        name: "📁 File - Trim trailing whitespace"
+      - id: end-of-file-fixer
+        name: "📁 File - Files end in a newline"
+      - id: check-yaml
+        name: "📁 File - Check yaml"
+      - id: check-case-conflict
+        name: "📁 File - Check name for case insentive OS"
+      - id: check-illegal-windows-names
+        name: "📁 File - Check illegal windows names"
+      - id: check-added-large-files
+        name: "🌲 Git - Block large file commits"
+        args: ["--maxkb=5000"]
+      - id: check-merge-conflict
+        name: "🌲 Git - Detect conflict markers"
+  - repo: https://github.com/commitizen-tools/commitizen
+    rev: v4.13.9
+    hooks:
+      - id: commitizen
+        name: "🌲 Git - Ensure commit follows Conventional Commits"
+        stages: [commit-msg]
+      - id: commitizen-branch
+        name: "🌲 Git - Ensure all commits follow Conventional Commits"
+        stages: [pre-push]
+  - repo: https://github.com/gitleaks/gitleaks
+    rev: v8.30.0
+    hooks:
+      - id: gitleaks
+        name: "🔐 Security - Detect hardcoded secrets"
+  - repo: https://github.com/rvben/rumdl-pre-commit
+    rev: v0.1.36
+    hooks:
+      - id: rumdl  # Lint only (fails on issues)
+        name: "📄 Markdown - Lint markdown"
+      - id: rumdl-fmt  # Auto-format and fail if issues remain
+        name: "📄 Markdown - Format markdown"
+  - repo: https://github.com/adrienverge/yamllint
+    rev: v1.38.0
+    hooks:
+      - id: yamllint
+        name: "⚙️ Yaml - Lint Yaml file"
+  - repo: https://github.com/google/yamlfmt
+    rev: v0.21.0
+    hooks:
+      - id: yamlfmt
+        name: "⚙️ Yaml - Format Yaml file"
