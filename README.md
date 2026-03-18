@@ -36,9 +36,9 @@ The project rests on two complementary pillars:
 
 | Platform | Architecture | Status |
 | --- | --- | --- |
-| Linux | x86_64 | ✅ |
-| macOS | x86_64 (Intel) | ✅ |
-| Windows | x86_64 | ✅ |
+| Linux | x86_64 | 🔄️ In progress |
+| macOS | x86_64 (Intel) | 🔄️ In progress |
+| Windows | x86_64 | 🔄️  In progress |
 | macOS | arm64 (Apple Silicon) | 🚧 todo |
 | Linux | arm64 | 🚧 todo — RPi 3 available |
 | Windows | arm64 | 🚧 todo — no hardware available |
@@ -53,6 +53,27 @@ The project rests on two complementary pillars:
 | libc++abi | C++ ABI support library | ✅ | ✅ | ✅ |
 | compiler-rt | Compiler runtime (builtins, sanitizers) | ✅ | ✅ | ✅ |
 | libunwind | Stack unwinding | ✅ | ✅ | ❌ |
+
+---
+
+## Project Status
+
+### In Progress
+
+- [ ] First pass build on Linux
+
+### To do
+
+- [ ] Add build for Windows x86_64 plateform
+- [ ] Add build for MacOS Intel x86_64
+- [ ] Add tests to validate runtimes.
+- [ ] Package binaries
+- [ ] Add devcontainer with binaries from Linux x86_64
+
+### Done
+
+- [*] Init repository
+- [*] Create docker container as devcontainer
 
 ---
 
@@ -118,3 +139,5 @@ poneyh-toolkit/ \
 All credits to the LLVM Team. Github [available here](https://github.com/llvm/llvm-project)
 
 Maintained by **Seb Paoli** ([@poneyh](https://github.com/poneyh-org)) — Apashe-2.0 License
+
+![Static Badge](https://img.shields.io/badge/Built_with_Love-bb68ff) — Poneyh to the people
