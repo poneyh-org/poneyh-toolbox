@@ -7,6 +7,7 @@ import argparse
 import os
 import pathlib
 import subprocess
+import sys
 
 ROOT = pathlib.Path(__file__).parent
 SRC_DIR = ROOT / "src"
@@ -20,6 +21,8 @@ RUNTIMES = "libcxx;libcxxabi;libunwind;compiler-rt"
 LLVM_REPO = "https://github.com/llvm/llvm-project.git"
 LLVM_RELEASE_URL = "https://github.com/llvm/llvm-project/releases/download"
 
+IS_WINDOWS = sys.platform == "win32"
+
 
 def download_toolchain(tag: str) -> pathlib.Path:
     """Download and extract a prebuilt LLVM toolchain for Linux x86_64.
@@ -32,10 +35,15 @@ def download_toolchain(tag: str) -> pathlib.Path:
 
     """
     version = tag.removeprefix("llvmorg-")
-    archive_name = f"LLVM-{version}-Linux-X64.tar.xz"
+    if IS_WINDOWS:
+        archive_name = f"LLVM-{version}-win64.exe"
+        toolchain_path = TOOLCHAIN_DIR / archive_name.removesuffix(".exe")
+    else:
+        archive_name = f"LLVM-{version}-Linux-X64.tar.xz"
+        toolchain_path = TOOLCHAIN_DIR / archive_name.removesuffix(".tar.xz")
+
     url = f"{LLVM_RELEASE_URL}/{tag}/{archive_name}"
     dest = TOOLCHAIN_DIR / archive_name
-    toolchain_path = TOOLCHAIN_DIR / archive_name.removesuffix(".tar.xz")
 
     if toolchain_path.exists():
         print(f"[toolchain] Already downloaded: {toolchain_path}")
@@ -47,11 +55,20 @@ def download_toolchain(tag: str) -> pathlib.Path:
         ["curl", "-L", "--progress-bar", "-o", str(dest), url],
         check=True,
     )
-    print(f"[toolchain] Extracting {archive_name} ...")
-    subprocess.run(
-        ["tar", "-xf", str(dest), "-C", str(TOOLCHAIN_DIR)],
-        check=True,
-    )
+    if IS_WINDOWS:
+        # NSIS installer supports silent mode with /S and custom dir with /D
+        print(f"[toolchain] Installing {archive_name} ...")
+        toolchain_path.mkdir(parents=True, exist_ok=True)
+        subprocess.run(
+            [str(dest), "/S", f"/D={toolchain_path}"],
+            check=True,
+        )
+    else:
+        print(f"[toolchain] Extracting {archive_name} ...")
+        subprocess.run(
+            ["tar", "-xf", str(dest), "-C", str(TOOLCHAIN_DIR)],
+            check=True,
+        )
     dest.unlink()
     return toolchain_path
 
@@ -93,12 +110,22 @@ def toolchain_env(toolchain: pathlib.Path) -> dict:
 
     """
     env = os.environ.copy()
-    env["PATH"] = f"{toolchain}/bin:{env.get('PATH', '')}"
-    env["LD_LIBRARY_PATH"] = (
-        f"{toolchain}/lib:{env.get('LD_LIBRARY_PATH', '')}"
-    )
+    sep = os.pathsep
+    bin_dir = str(toolchain / "bin")
+    lib_dir = str(toolchain / "lib")
+    cmake_dir = str(toolchain / "lib" / "cmake")
+
+    env["PATH"] = f"{bin_dir}{sep}{env.get('PATH', '')}"
+    if IS_WINDOWS:
+        # On Windows, DLLs are resolved via PATH (no LD_LIBRARY_PATH)
+        env["PATH"] = f"{lib_dir}{sep}{env['PATH']}"
+    else:
+        env["LD_LIBRARY_PATH"] = (
+            f"{lib_dir}{sep}{env.get('LD_LIBRARY_PATH', '')}"
+        )
+    # CMAKE_PREFIX_PATH always uses ';' as list separator (CMake convention)
     env["CMAKE_PREFIX_PATH"] = (
-        f"{toolchain}/lib/cmake:{env.get('CMAKE_PREFIX_PATH', '')}"
+        f"{cmake_dir};{env.get('CMAKE_PREFIX_PATH', '')}"
     )
     return env
 
@@ -113,31 +140,39 @@ def configure_runtimes(toolchain: pathlib.Path) -> None:
     RUNTIMES_BUILD_DIR.mkdir(parents=True, exist_ok=True)
     INSTALL_DIR.mkdir(parents=True, exist_ok=True)
     env = toolchain_env(toolchain)
+
+    clang = toolchain / "bin" / "clang"
+    clangpp = toolchain / "bin" / "clang++"
+    if IS_WINDOWS:
+        clang = toolchain / "bin" / "clang-cl.exe"
+        clangpp = toolchain / "bin" / "clang-cl.exe"
+    # libunwind is Linux/macOS only — Windows uses its own unwinding (SEH)
+    runtimes = "libcxx;compiler-rt" if IS_WINDOWS else RUNTIMES
+    linker = "lld-link" if IS_WINDOWS else "mold"
+
     print("[configure-runtimes] Running cmake ...")
-    subprocess.run(
-        [
-            "cmake",
-            "-B",
-            str(RUNTIMES_BUILD_DIR),
-            "-S",
-            str(SRC_DIR / "runtimes"),
-            "-G",
-            "Ninja",
-            "-DCMAKE_BUILD_TYPE=RelWithDebInfo",
-            f"-DCMAKE_C_COMPILER={toolchain}/bin/clang",
-            f"-DCMAKE_CXX_COMPILER={toolchain}/bin/clang++",
-            "-DCMAKE_EXPORT_COMPILE_COMMANDS=ON",
-            "-DLLVM_USE_LINKER=mold",
-            "-DLLVM_INCLUDE_TESTS=OFF",
-            "-DLIBCXX_USE_COMPILER_RT=ON",
-            "-DLIBCXXABI_USE_COMPILER_RT=ON",
-            "-DLIBCXXABI_USE_LLVM_UNWINDER=ON",
-            f"-DLLVM_ENABLE_RUNTIMES={RUNTIMES}",
-            f"-DCMAKE_INSTALL_PREFIX={INSTALL_DIR}",
-        ],
-        env=env,
-        check=True,
-    )
+    cmake_args = [
+        "cmake",
+        "-B",
+        str(RUNTIMES_BUILD_DIR),
+        "-S",
+        str(SRC_DIR / "runtimes"),
+        "-G",
+        "Ninja",
+        "-DCMAKE_BUILD_TYPE=Release",
+        f"-DCMAKE_C_COMPILER={clang}",
+        f"-DCMAKE_CXX_COMPILER={clangpp}",
+        "-DCMAKE_EXPORT_COMPILE_COMMANDS=ON",
+        f"-DLLVM_USE_LINKER={linker}",
+        "-DLLVM_INCLUDE_TESTS=OFF",
+        "-DLIBCXX_USE_COMPILER_RT=ON",
+        f"-DLLVM_ENABLE_RUNTIMES={runtimes}",
+        f"-DCMAKE_INSTALL_PREFIX={INSTALL_DIR}",
+    ]
+    if not IS_WINDOWS:
+        cmake_args.append("-DLIBCXXABI_USE_LLVM_UNWINDER=ON")
+        cmake_args.append("-DLIBCXXABI_USE_COMPILER_RT=ON")
+    subprocess.run(cmake_args, env=env, check=True)
 
 
 def build(build_dir: pathlib.Path, env: dict | None = None) -> None:
