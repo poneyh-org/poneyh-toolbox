@@ -50,9 +50,12 @@ The project rests on two complementary pillars:
 | Runtime | Description | Linux | macOS | Windows |
 | --- | --- | --- | --- | --- |
 | libc++ | C++ standard library | ✅ | ✅ | ✅ |
-| libc++abi | C++ ABI support library | ✅ | ✅ | ✅ |
+| libc++abi | C++ ABI support library | ✅ | ✅ | ❌ |
 | compiler-rt | Compiler runtime (builtins, sanitizers) | ✅ | ✅ | ✅ |
 | libunwind | Stack unwinding | ✅ | ✅ | ❌ |
+
+> **Note (Windows):** `libc++abi` is not compatible with the MSVC build environment.
+> On Windows, only `libc++` and `compiler-rt` are available.
 
 ---
 
@@ -60,11 +63,10 @@ The project rests on two complementary pillars:
 
 ### In Progress
 
-- [ ] First pass build on Linux
+- [ ] Add build for Windows x86_64 plateform
 
 ### To do
 
-- [ ] Add build for Windows x86_64 plateform
 - [ ] Add build for MacOS Intel x86_64
 - [ ] Add tests to validate runtimes.
 - [ ] Package binaries
@@ -72,8 +74,9 @@ The project rests on two complementary pillars:
 
 ### Done
 
-- [*] Init repository
-- [*] Create docker container as devcontainer
+- [x] Init repository
+- [x] Create docker container as devcontainer
+- [x] First pass build on Linux
 
 ---
 
