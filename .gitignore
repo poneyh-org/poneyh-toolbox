@@ -1,8 +1,8 @@
 .rumdl_cache/
 .venv/
-install/
-src/
-toolchain/
+test/
+tmp/
+.vscode/
 
 # Ignore CLAUDE.md until we have a standard version for contributors to use.
 CLAUDE.md
