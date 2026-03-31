@@ -4,225 +4,181 @@
 """Script to build LLVM runtimes with LLVM toolchain."""
 
 import argparse
-import os
 import pathlib
 import subprocess
 import sys
 
 ROOT = pathlib.Path(__file__).parent
-SRC_DIR = ROOT / "src"
-BUILD_DIR = SRC_DIR / "build"
-RUNTIMES_BUILD_DIR = SRC_DIR / "build-runtimes"
-INSTALL_DIR = ROOT / "install"
-TOOLCHAIN_DIR = ROOT / "toolchain"
-
-RUNTIMES = "libcxx;libcxxabi;libunwind;compiler-rt"
-
-LLVM_REPO = "https://github.com/llvm/llvm-project.git"
-LLVM_RELEASE_URL = "https://github.com/llvm/llvm-project/releases/download"
 
 IS_WINDOWS = sys.platform == "win32"
+IS_LINUX = sys.platform.startswith("linux")
 
 
-def download_toolchain(tag: str) -> pathlib.Path:
-    """Download and extract a prebuilt LLVM toolchain for Linux x86_64.
-
-    Args:
-        tag (str): LLVM tag (e.g. llvmorg-19.1.7)
+def download_llvm_mingw() -> pathlib.Path:
+    """Download and extract the latest llvm-mingw release to a tmp directory.
 
     Returns:
-        pathlib.Path: path to the extracted toolchain directory
+        pathlib.Path: path to the extracted toolchain directory.
 
     """
-    version = tag.removeprefix("llvmorg-")
-    if IS_WINDOWS:
-        archive_name = f"LLVM-{version}-win64.exe"
-        toolchain_path = TOOLCHAIN_DIR / archive_name.removesuffix(".exe")
-    else:
-        archive_name = f"LLVM-{version}-Linux-X64.tar.xz"
-        toolchain_path = TOOLCHAIN_DIR / archive_name.removesuffix(".tar.xz")
+    if not IS_WINDOWS:
+        print(f"[download] Unsupported platform: {sys.platform}")
+        sys.exit(1)
 
-    url = f"{LLVM_RELEASE_URL}/{tag}/{archive_name}"
-    dest = TOOLCHAIN_DIR / archive_name
-
-    if toolchain_path.exists():
-        print(f"[toolchain] Already downloaded: {toolchain_path}")
-        return toolchain_path
-
-    TOOLCHAIN_DIR.mkdir(parents=True, exist_ok=True)
-    print(f"[toolchain] Downloading {url} ...")
-    subprocess.run(
-        ["curl", "-L", "--progress-bar", "-o", str(dest), url],
-        check=True,
-    )
-    if IS_WINDOWS:
-        # NSIS installer supports silent mode with /S and custom dir with /D
-        print(f"[toolchain] Installing {archive_name} ...")
-        toolchain_path.mkdir(parents=True, exist_ok=True)
-        subprocess.run(
-            [str(dest), "/S", f"/D={toolchain_path}"],
-            check=True,
-        )
-    else:
-        print(f"[toolchain] Extracting {archive_name} ...")
-        subprocess.run(
-            ["tar", "-xf", str(dest), "-C", str(TOOLCHAIN_DIR)],
-            check=True,
-        )
-    dest.unlink()
-    return toolchain_path
-
-
-def checkout(tag: str) -> None:
-    """Clone llvm-project at the given tag into src/.
-
-    Args:
-        tag (str): LLVM tag to checkout (e.g. llvmorg-19.1.7)
-
-    """
-    if SRC_DIR.exists():
-        print("[checkout] src/ already exists — skipping clone")
-        return
-    print(f"[checkout] Cloning llvm-project @ {tag} ...")
-    subprocess.run(
+    mingw_llvm_repo = "https://github.com/mstorsjo/llvm-mingw"
+    result = subprocess.run(
         [
             "git",
-            "clone",
-            "--depth",
-            "1",
-            "--branch",
-            tag,
-            LLVM_REPO,
-            str(SRC_DIR),
+            "ls-remote",
+            "--tags",
+            "--refs",
+            "--sort=-v:refname",
+            mingw_llvm_repo,
         ],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    # The first tag listed is "nightly" so get the second one.
+    latest_tag = result.stdout.splitlines()[1]
+    # tags are in the format ${commit_hash}\trefs/tags/${tag_name}
+    latest_tag = latest_tag.split("/")[-1]
+    print(f"[download] Latest tag from {mingw_llvm_repo}: {latest_tag}")
+
+    tmp_dir = ROOT / "tmp"
+    if tmp_dir.exists():
+        print(f"[download] Cleaning previous tmp directory at {tmp_dir} ...")
+        subprocess.run(["rm", "-rf", tmp_dir.as_posix()], check=True)
+    tmp_dir.mkdir(parents=True, exist_ok=True)
+
+    archive_name = f"llvm-mingw-{latest_tag}-ucrt-x86_64.zip"
+    package_url = (
+        f"{mingw_llvm_repo}/releases/download/{latest_tag}/{archive_name}"
+    )
+    dest = tmp_dir / archive_name
+    print(f"[download] Downloading {package_url} ...")
+    subprocess.run(
+        ["curl", "-L", "--progress-bar", "-o", dest.as_posix(), package_url],
+        check=True,
+    )
+
+    print(f"[download] Extracting {dest} ...")
+    subprocess.run(
+        ["unzip", dest.as_posix(), "-d", tmp_dir.as_posix()],
+        check=True,
+    )
+    dest.unlink()
+
+    return tmp_dir / f"llvm-mingw-{latest_tag}-ucrt-x86_64"
+
+
+def install_toolchain(extracted_dir: pathlib.Path) -> None:
+    """Move an extracted toolchain to C:/tools/llvm.
+
+    Args:
+        extracted_dir: Path to the extracted toolchain directory.
+
+    """
+    target_dir = pathlib.Path("C:/tools/llvm")
+    if target_dir.exists():
+        print(f"[install] Cleaning previous toolchain at {target_dir} ...")
+        subprocess.run(["rm", "-rf", target_dir.as_posix()], check=True)
+    target_dir.parent.mkdir(parents=True, exist_ok=True)
+    print(f"[install] Moving {extracted_dir} to {target_dir} ...")
+    subprocess.run(
+        ["mv", extracted_dir.as_posix(), target_dir.as_posix()],
         check=True,
     )
 
 
-def toolchain_env(toolchain: pathlib.Path) -> dict:
-    """Build an env dict that prioritizes the given toolchain over the system.
+def cmd_deploy() -> None:
+    """Download, smoke-test, then install the latest llvm-mingw toolchain."""
+    extracted_dir = download_llvm_mingw()
+
+    print("[deploy] Running smoke test on extracted toolchain ...")
+    if run_test(toolchain_path=extracted_dir) != 0:
+        print("[deploy] Smoke test failed — aborting deploy.")
+        sys.exit(1)
+
+    install_toolchain(extracted_dir)
+
+
+TEST_HELLO_DIR = ROOT / "test" / "hello"
+TEST_BUILD_DIR = ROOT / "test" / "build"
+
+
+def run_test(toolchain_path: pathlib.Path | None = None) -> int:
+    """Build and run the hello-world smoke test.
 
     Args:
-        toolchain (pathlib.Path): path to the prebuilt LLVM toolchain directory
+        toolchain_path: Path to the toolchain bin directory parent. If None,
+            uses whatever clang/clang++ is in PATH.
 
     Returns:
-        dict: environment variables with toolchain paths prepended
+        int: exit code (0 on success)
 
     """
-    env = os.environ.copy()
-    sep = os.pathsep
-    bin_dir = str(toolchain / "bin")
-    lib_dir = str(toolchain / "lib")
-    cmake_dir = str(toolchain / "lib" / "cmake")
+    if TEST_BUILD_DIR.exists():
+        print(f"[test] Cleaning previous build at {TEST_BUILD_DIR} ...")
+        subprocess.run(["rm", "-rf", TEST_BUILD_DIR.as_posix()], check=True)
+    TEST_BUILD_DIR.mkdir(parents=True, exist_ok=True)
 
-    env["PATH"] = f"{bin_dir}{sep}{env.get('PATH', '')}"
-    if IS_WINDOWS:
-        # On Windows, DLLs are resolved via PATH (no LD_LIBRARY_PATH)
-        env["PATH"] = f"{lib_dir}{sep}{env['PATH']}"
-    else:
-        env["LD_LIBRARY_PATH"] = (
-            f"{lib_dir}{sep}{env.get('LD_LIBRARY_PATH', '')}"
-        )
-    # CMAKE_PREFIX_PATH always uses ';' as list separator (CMake convention)
-    env["CMAKE_PREFIX_PATH"] = (
-        f"{cmake_dir};{env.get('CMAKE_PREFIX_PATH', '')}"
-    )
-    return env
-
-
-def configure_runtimes(toolchain: pathlib.Path) -> None:
-    """Configure the build of LLVM runtimes using the given toolchain.
-
-    Args:
-        toolchain (pathlib.Path): path to the prebuilt LLVM toolchain directory
-
-    """
-    RUNTIMES_BUILD_DIR.mkdir(parents=True, exist_ok=True)
-    INSTALL_DIR.mkdir(parents=True, exist_ok=True)
-    env = toolchain_env(toolchain)
-
-    clang = toolchain / "bin" / "clang"
-    clangpp = toolchain / "bin" / "clang++"
-    if IS_WINDOWS:
-        clang = toolchain / "bin" / "clang-cl.exe"
-        clangpp = toolchain / "bin" / "clang-cl.exe"
-    # libunwind is Linux/macOS only — Windows uses its own unwinding (SEH)
-    runtimes = "libcxx;compiler-rt" if IS_WINDOWS else RUNTIMES
-    linker = "lld-link" if IS_WINDOWS else "mold"
-
-    print("[configure-runtimes] Running cmake ...")
+    ext = ".exe" if IS_WINDOWS else ""
     cmake_args = [
         "cmake",
         "-B",
-        str(RUNTIMES_BUILD_DIR),
+        TEST_BUILD_DIR.as_posix(),
         "-S",
-        str(SRC_DIR / "runtimes"),
+        TEST_HELLO_DIR.as_posix(),
         "-G",
         "Ninja",
         "-DCMAKE_BUILD_TYPE=Release",
-        f"-DCMAKE_C_COMPILER={clang}",
-        f"-DCMAKE_CXX_COMPILER={clangpp}",
-        "-DCMAKE_EXPORT_COMPILE_COMMANDS=ON",
-        f"-DLLVM_USE_LINKER={linker}",
-        "-DLLVM_INCLUDE_TESTS=OFF",
-        "-DLIBCXX_USE_COMPILER_RT=ON",
-        f"-DLLVM_ENABLE_RUNTIMES={runtimes}",
-        f"-DCMAKE_INSTALL_PREFIX={INSTALL_DIR}",
     ]
-    if not IS_WINDOWS:
-        cmake_args.append("-DLIBCXXABI_USE_LLVM_UNWINDER=ON")
-        cmake_args.append("-DLIBCXXABI_USE_COMPILER_RT=ON")
-    subprocess.run(cmake_args, env=env, check=True)
+    if toolchain_path is not None:
+        bin_dir = toolchain_path / "bin"
+        cmake_args += [
+            f"-DCMAKE_CXX_COMPILER={bin_dir / ('clang++' + ext)}",
+        ]
 
+    print("[test] Configuring hello-world ...")
+    subprocess.run(cmake_args, check=True)
 
-def build(build_dir: pathlib.Path, env: dict | None = None) -> None:
-    """Run cmake build.
-
-    Args:
-        build_dir (pathlib.Path): cmake build directory
-        env (dict | None): optional environment override
-
-    """
-    print("[build] Running build ...")
+    print("[test] Building hello-world ...")
     subprocess.run(
         ["cmake", "--build", ".", "--parallel"],
-        cwd=build_dir,
-        env=env,
+        cwd=TEST_BUILD_DIR,
         check=True,
     )
 
+    binary = TEST_BUILD_DIR / ("hello.exe" if IS_WINDOWS else "hello")
+    print(f"[test] Running {binary} ...")
+    result = subprocess.run([binary.as_posix()])
 
-def install(build_dir: pathlib.Path) -> None:
-    """Run cmake install.
-
-    Args:
-        build_dir (pathlib.Path): cmake build directory
-
-    """
-    print("[install] Running install ...")
-    subprocess.run(
-        ["cmake", "--install", "."],
-        cwd=build_dir,
-        check=True,
-    )
+    if result.returncode == 0:
+        print("[test] OK — toolchain smoke test passed.")
+    else:
+        print(f"[test] FAILED — exit code {result.returncode}")
+    return result.returncode
 
 
 def main() -> None:
-    """Run LLVM runtimes build workflow."""
+    """Entry point — dispatch subcommands."""
     parser = argparse.ArgumentParser(
-        description="Build LLVM runtimes (libcxx, libcxxabi, libunwind, compiler-rt)"
+        description="poneyh-toolbox — build and test a 100% LLVM toolchain"
     )
-    parser.add_argument(
-        "tag", help="LLVM tag to checkout (e.g. llvmorg-19.1.7)"
-    )
-    args = parser.parse_args()
+    sub = parser.add_subparsers(dest="command", required=True)
 
-    checkout(args.tag)
-    toolchain = download_toolchain(args.tag)
-    env = toolchain_env(toolchain)
-    configure_runtimes(toolchain)
-    build(RUNTIMES_BUILD_DIR, env)
-    install(RUNTIMES_BUILD_DIR)
+    sub.add_parser("deploy", help="Deploy LLVM binaries depending on platform")
+
+    sub.add_parser(
+        "test", help="Smoke-test a built toolchain with a hello-world binary"
+    )
+
+    args = parser.parse_args()
+    if args.command == "deploy":
+        cmd_deploy()
+    elif args.command == "test":
+        sys.exit(run_test())
 
 
 if __name__ == "__main__":
